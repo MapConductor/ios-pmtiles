@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 import ImageIO
 import MapConductorCore
@@ -67,6 +68,21 @@ final public class HttpRangeSource : MapConductorPMTiles::PMTilesByteSource, @un
   public init(url: Swift::String, headers: [Swift::String : Swift::String] = [:], timeout: Foundation::TimeInterval = 15)
   final public func read(offset: Swift::Int64, length: Swift::Int) throws -> Foundation::Data
   @objc deinit
+}
+public enum PMTilesExtract {
+  public struct Progress : Swift::Equatable, Swift::Sendable, Swift::CustomStringConvertible {
+    public let done: Swift::Int
+    public let total: Swift::Int
+    public var description: Swift::String {
+      get
+    }
+    public static func == (a: MapConductorPMTiles::PMTilesExtract.MapConductorPMTiles::Progress, b: MapConductorPMTiles::PMTilesExtract.MapConductorPMTiles::Progress) -> Swift::Bool
+  }
+  public static let maxTiles: Swift::Int
+  @discardableResult
+  public static func extract(source: Swift::String, area: MapConductorPMTiles::PMTilesWriter.MapConductorPMTiles::Bounds, minZoom: Swift::Int, maxZoom: Swift::Int, output: Foundation::URL, headers: [Swift::String : Swift::String] = [:], parallelism: Swift::Int = 8, onProgress: @escaping @Sendable (MapConductorPMTiles::PMTilesExtract.MapConductorPMTiles::Progress) -> Swift::Void = { _ in }) async throws -> MapConductorPMTiles::PMTilesHeader
+  @discardableResult
+  public static func extract(archive: MapConductorPMTiles::PMTilesArchive, area: MapConductorPMTiles::PMTilesWriter.MapConductorPMTiles::Bounds, minZoom: Swift::Int, maxZoom: Swift::Int, output: Foundation::URL, parallelism: Swift::Int = 8, onProgress: @escaping @Sendable (MapConductorPMTiles::PMTilesExtract.MapConductorPMTiles::Progress) -> Swift::Void = { _ in }) async throws -> MapConductorPMTiles::PMTilesHeader
 }
 public enum PMTilesTileType : Swift::UInt8, Swift::Sendable {
   case unknown
@@ -174,6 +190,25 @@ final public class PMTilesTileProvider : MapConductorCore::TileProvider {
   public init(archive: MapConductorPMTiles::PMTilesArchive) throws
   final public func renderTile(request: MapConductorCore::TileRequest) -> Foundation::Data?
   final public func renderTile(request: MapConductorCore::TileRequest, isCancelled _: () -> Swift::Bool) throws -> Foundation::Data?
+  @objc deinit
+}
+final public class PMTilesWriter : @unchecked Swift::Sendable {
+  public struct Bounds : Swift::Equatable, Swift::Sendable {
+    public var west: Swift::Double
+    public var south: Swift::Double
+    public var east: Swift::Double
+    public var north: Swift::Double
+    public init(west: Swift::Double, south: Swift::Double, east: Swift::Double, north: Swift::Double)
+    public static func == (a: MapConductorPMTiles::PMTilesWriter.MapConductorPMTiles::Bounds, b: MapConductorPMTiles::PMTilesWriter.MapConductorPMTiles::Bounds) -> Swift::Bool
+  }
+  public init(output: Foundation::URL, tileType: MapConductorPMTiles::PMTilesTileType, tileCompression: MapConductorPMTiles::PMTilesCompression) throws
+  final public func addTile(z: Swift::Int, x: Swift::Int, y: Swift::Int, bytes: Foundation::Data) throws
+  final public var tileCount: Swift::Int {
+    get
+  }
+  @discardableResult
+  final public func finish(minZoom: Swift::Int, maxZoom: Swift::Int, bounds: MapConductorPMTiles::PMTilesWriter.MapConductorPMTiles::Bounds, metadata: Swift::String = "{}") throws -> MapConductorPMTiles::PMTilesHeader
+  final public func abort()
   @objc deinit
 }
 extension MapConductorPMTiles::PMTilesTileType : Swift::Equatable {}
