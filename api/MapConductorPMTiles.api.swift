@@ -15,12 +15,14 @@ import zlib
   }
   final public func metadata() throws -> Swift::String
   final public func getTile(z: Swift::Int, x: Swift::Int, y: Swift::Int) throws -> Foundation::Data?
+  final public func getRawTile(z: Swift::Int, x: Swift::Int, y: Swift::Int) throws -> Foundation::Data?
   final public func getRawTile(tileId: Swift::Int64) throws -> Foundation::Data?
   final public func close()
   public static let maxZoom: Swift::Int
   public static func open(_ location: Swift::String, headers: [Swift::String : Swift::String] = [:]) throws -> MapConductorPMTiles::PMTilesArchive
   public static func open(source: any MapConductorPMTiles::PMTilesByteSource) throws -> MapConductorPMTiles::PMTilesArchive
   public static func zxyToTileId(z: Swift::Int, x: Swift::Int, y: Swift::Int) -> Swift::Int64
+  public static func tileIdToZxy(_ tileId: Swift::Int64) -> (z: Swift::Int, x: Swift::Int, y: Swift::Int)
   @objc deinit
 }
 public struct PMTilesError : Swift::Error, Swift::CustomStringConvertible, Foundation::LocalizedError {
@@ -137,6 +139,7 @@ public struct PMTilesHeader : Swift::Equatable, Swift::Sendable {
   public let centerZoom: Swift::Int
   public let centerLongitude: Swift::Double
   public let centerLatitude: Swift::Double
+  public let specVersion: Swift::Int
   public static let length: Swift::Int
   public static func parse(_ data: Foundation::Data) throws -> MapConductorPMTiles::PMTilesHeader
   public static func == (a: MapConductorPMTiles::PMTilesHeader, b: MapConductorPMTiles::PMTilesHeader) -> Swift::Bool

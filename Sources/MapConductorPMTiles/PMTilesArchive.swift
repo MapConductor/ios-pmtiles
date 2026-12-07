@@ -2,11 +2,15 @@ import Foundation
 import zlib
 
 /**
- A PMTiles v3 archive, read a range at a time.
+ A PMTiles archive, spec version 3 or 2, read a range at a time.
 
  ``open(_:headers:)`` reads the header and the root directory; after that a
  tile costs one read, or two the first time its leaf directory is needed.
  Directories are kept, so a session of panning settles into one read per tile.
+
+ Version 2 (deprecated, see `PMTilesV2`) is read the same way: its root
+ directory sits in the first 512,000 bytes, and its zooms, bounds, tile type
+ and compression come from the metadata JSON into the same ``header``.
 
  Tiles come back decompressed: a vector tile is plain MVT, an image is the
  image. Safe to use from several threads.
@@ -16,7 +20,11 @@ public final class PMTilesArchive: @unchecked Sendable {
 
     private struct State {
         let header: PMTilesHeader
-        let root: Directory
+        /// A v3 root directory, or nil for v2.
+        let root: Directory?
+        /// A v2 root directory and metadata, or nil for v3.
+        var v2Root: V2Directory? = nil
+        var v2Metadata: String? = nil
     }
 
     private let lock = NSLock()
@@ -24,6 +32,8 @@ public final class PMTilesArchive: @unchecked Sendable {
     private var state: State
     /// Guarded by `lock`. Leaf directories by offset, most recently used last.
     private var leaves: [Int64: Directory] = [:]
+    /// Guarded by `lock`. v2 leaf directories, sharing `leafOrder`.
+    private var v2Leaves: [Int64: V2Directory] = [:]
     private var leafOrder: [Int64] = []
 
     private init(source: PMTilesByteSource) throws {
@@ -48,6 +58,8 @@ public final class PMTilesArchive: @unchecked Sendable {
         // The spec keeps the header and the root directory in the first
         // 16 KiB, so one read brings both.
         let start = try source.read(offset: 0, length: initialReadBytes)
+        let startBytes = [UInt8](start.prefix(16))
+        if PMTilesV2.recognises(startBytes) { return try loadV2(source, start: start) }
         let header = try PMTilesHeader.parse(start)
         guard header.internalCompression == .none || header.internalCompression == .gzip else {
             throw PMTilesError("PMTiles directories compressed with \(header.internalCompression) are not supported")
@@ -62,9 +74,22 @@ public final class PMTilesArchive: @unchecked Sendable {
         return State(header: header, root: try Directory.parse(decompress(rootBytes, header.internalCompression)))
     }
 
+    /// v2: the root directory follows the metadata, both near the start.
+    private static func loadV2(_ source: PMTilesByteSource, start: Data) throws -> State {
+        let startBytes = [UInt8](start)
+        if PMTilesV2.version(startBytes) == 1 {
+            throw PMTilesError("PMTiles version 1 is not supported; only versions 2 and 3 are")
+        }
+        let needed = try PMTilesV2.prefixLength(startBytes)
+        let prefix = needed <= startBytes.count ? startBytes : [UInt8](try source.read(offset: 0, length: needed))
+        let opened = try PMTilesV2.open(prefix)
+        return State(header: opened.header, root: nil, v2Root: opened.root, v2Metadata: opened.metadata)
+    }
+
     /// The JSON metadata the archive carries: layers, attribution, and so on.
     public func metadata() throws -> String {
         try retryingOnChange {
+            if let metadata = current.v2Metadata { return metadata.isEmpty ? "{}" : metadata }
             let header = current.header
             guard header.metadataLength > 0 else { return "{}" }
             let bytes = try source.read(offset: header.metadataOffset, length: Int(header.metadataLength))
@@ -85,16 +110,26 @@ public final class PMTilesArchive: @unchecked Sendable {
         guard x >= 0, y >= 0, x < n, y < n else { return nil }
         let header = current.header
         guard z >= header.minZoom, z <= header.maxZoom else { return nil }
-        guard let raw = try getRawTile(tileId: Self.zxyToTileId(z: z, x: x, y: y)) else { return nil }
+        guard let raw = try getRawTile(z: z, x: x, y: y) else { return nil }
         return try Self.decompress(raw, current.header.tileCompression)
+    }
+
+    /// The tile at `z`/`x`/`y` as stored, still compressed; nil when there is none.
+    public func getRawTile(z: Int, x: Int, y: Int) throws -> Data? {
+        if current.v2Root != nil { return try getRawTileV2(z: z, x: x, y: y) }
+        return try getRawTile(tileId: Self.zxyToTileId(z: z, x: x, y: y))
     }
 
     /// The tile with Hilbert id `tileId` as stored, still compressed.
     public func getRawTile(tileId: Int64) throws -> Data? {
-        try retryingOnChange {
+        if current.v2Root != nil {
+            let (z, x, y) = Self.tileIdToZxy(tileId)
+            return try getRawTileV2(z: z, x: x, y: y)
+        }
+        return try retryingOnChange {
             let snapshot = current
             let header = snapshot.header
-            var directory = snapshot.root
+            guard var directory = snapshot.root else { return try getRawTile(tileId: tileId) }
             for _ in 0..<Self.maxDirectoryDepth {
                 guard let entry = directory.find(tileId) else { return nil }
                 if entry.runLength > 0 {
@@ -104,6 +139,41 @@ public final class PMTilesArchive: @unchecked Sendable {
             }
             throw PMTilesError("PMTiles directories nest deeper than \(Self.maxDirectoryDepth) levels")
         }
+    }
+
+    private func getRawTileV2(z: Int, x: Int, y: Int) throws -> Data? {
+        try retryingOnChange {
+            guard var directory = current.v2Root else { return try getRawTile(z: z, x: x, y: y) }
+            for _ in 0..<Self.maxDirectoryDepth {
+                guard let found = directory.find(z, x, y) else { return nil }
+                if !found.isLeaf { return try source.read(offset: found.offset, length: found.length) }
+                directory = try leafV2(offset: found.offset, length: found.length)
+            }
+            throw PMTilesError("PMTiles directories nest deeper than \(Self.maxDirectoryDepth) levels")
+        }
+    }
+
+    private func leafV2(offset: Int64, length: Int) throws -> V2Directory {
+        lock.lock()
+        if let cached = v2Leaves[offset] {
+            if let index = leafOrder.firstIndex(of: offset) { leafOrder.remove(at: index) }
+            leafOrder.append(offset)
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+        let parsed = try V2Directory.parse(try source.read(offset: offset, length: length))
+        lock.lock()
+        if v2Leaves.updateValue(parsed, forKey: offset) == nil {
+            leafOrder.append(offset)
+            while leafOrder.count > Self.leafCacheEntries {
+                let evicted = leafOrder.removeFirst()
+                v2Leaves.removeValue(forKey: evicted)
+                leaves.removeValue(forKey: evicted)
+            }
+        }
+        lock.unlock()
+        return parsed
     }
 
     private func leaf(_ header: PMTilesHeader, offset: Int64, length: Int) throws -> Directory {
@@ -143,6 +213,7 @@ public final class PMTilesArchive: @unchecked Sendable {
             let reloaded = try Self.load(source)
             lock.lock()
             leaves.removeAll()
+            v2Leaves.removeAll()
             leafOrder.removeAll()
             state = reloaded
             lock.unlock()
@@ -203,6 +274,40 @@ public final class PMTilesArchive: @unchecked Sendable {
             s /= 2
         }
         return acc + d
+    }
+
+    /// The `z`/`x`/`y` of Hilbert id `tileId`: the inverse of ``zxyToTileId(z:x:y:)``.
+    public static func tileIdToZxy(_ tileId: Int64) -> (z: Int, x: Int, y: Int) {
+        precondition(tileId >= 0, "tile id \(tileId) is negative")
+        var acc: Int64 = 0
+        for z in 0...maxZoom {
+            let count = Int64(1) << Int64(2 * z)
+            if tileId < acc + count {
+                var d = tileId - acc
+                var tx: Int64 = 0
+                var ty: Int64 = 0
+                var s: Int64 = 1
+                let n = Int64(1) << Int64(z)
+                while s < n {
+                    let rx = 1 & (d / 2)
+                    let ry = 1 & (d ^ rx)
+                    if ry == 0 {
+                        if rx == 1 {
+                            tx = s - 1 - tx
+                            ty = s - 1 - ty
+                        }
+                        swap(&tx, &ty)
+                    }
+                    tx += s * rx
+                    ty += s * ry
+                    d /= 4
+                    s *= 2
+                }
+                return (z, Int(tx), Int(ty))
+            }
+            acc += count
+        }
+        preconditionFailure("tile id \(tileId) is beyond zoom \(maxZoom)")
     }
 
     static func decompress(_ bytes: Data, _ compression: PMTilesCompression) throws -> Data {

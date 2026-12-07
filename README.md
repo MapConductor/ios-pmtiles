@@ -1,13 +1,16 @@
 # MapConductor PMTiles
 
-`ios-pmtiles` reads [PMTiles](https://github.com/protomaps/PMTiles) v3 archives -- on the device
+`ios-pmtiles` reads [PMTiles](https://github.com/protomaps/PMTiles) archives, spec versions 3 and 2
+(v2 is deprecated upstream but still found; version 1 is refused) -- on the device
 or straight from a server with HTTP `Range` requests -- and shows raster archives on any
 MapConductor map view. It is the iOS counterpart of android-sdk's `android-pmtiles`.
 
 ## Features
 
 - Reads the 127-byte v3 header, the root directory and leaf directories (kept in a 64-entry
-  cache), so a session of panning settles into one range read per tile.
+  cache), so a session of panning settles into one range read per tile. A v2 archive's root
+  directory sits in its first 512,000 bytes, and its zooms, bounds, tile type and compression
+  come from its metadata JSON into the same `PMTilesHeader` (`specVersion` says which).
 - Remote archives are read a range at a time; a server that ignores `Range` is refused rather
   than downloaded whole. The first answer's `ETag` is sent back with `If-Match`, so an archive
   replaced on the server is noticed and re-read instead of mixed with the old one.
