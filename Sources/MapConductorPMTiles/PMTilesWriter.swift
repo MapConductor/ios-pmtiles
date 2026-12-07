@@ -157,7 +157,8 @@ public final class PMTilesWriter: @unchecked Sendable {
             maxLatitude: bounds.north,
             centerZoom: minZoom,
             centerLongitude: (bounds.west + bounds.east) / 2,
-            centerLatitude: (bounds.south + bounds.north) / 2
+            centerLatitude: (bounds.south + bounds.north) / 2,
+            specVersion: 3
         )
 
         let files = FileManager.default

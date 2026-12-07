@@ -33,10 +33,13 @@ public enum PMTilesCompression: UInt8, Sendable {
 }
 
 /**
- The fixed 127-byte header at the start of a PMTiles v3 archive.
+ What an archive says about itself: zooms, bounds, tile type, compression.
 
- Offsets are absolute positions in the archive. The bounds and centre are in
- degrees; the zooms are tile zooms.
+ For a v3 archive this is the fixed 127-byte header at its start; offsets are
+ absolute positions in the archive. A v2 archive has no such header -- the same
+ facts come from its metadata JSON, and the v3-only offsets and counts are 0.
+ ``specVersion`` says which. The bounds and centre are in degrees; the zooms
+ are tile zooms.
  */
 public struct PMTilesHeader: Equatable, Sendable {
     public let rootDirectoryOffset: Int64
@@ -63,6 +66,8 @@ public struct PMTilesHeader: Equatable, Sendable {
     public let centerZoom: Int
     public let centerLongitude: Double
     public let centerLatitude: Double
+    /// The PMTiles spec version of the archive: 2 or 3.
+    public let specVersion: Int
 
     /// Bytes the header takes.
     public static let length = 127
@@ -70,7 +75,8 @@ public struct PMTilesHeader: Equatable, Sendable {
     /**
      Reads a header from the first ``length`` bytes of an archive.
 
-     - Throws: ``PMTilesError`` if the bytes are not a PMTiles v3 header
+     - Throws: ``PMTilesError`` if the bytes are not a PMTiles v3 header (v2
+       archives have none; ``PMTilesArchive`` reads them from their metadata)
      */
     public static func parse(_ data: Data) throws -> PMTilesHeader {
         let bytes = [UInt8](data.prefix(length))
@@ -82,7 +88,7 @@ public struct PMTilesHeader: Equatable, Sendable {
         }
         let version = Int(bytes[7])
         guard version == 3 else {
-            throw PMTilesError("PMTiles version \(version) is not supported; only version 3 is")
+            throw PMTilesError("PMTiles version \(version) is not supported; only versions 2 and 3 are")
         }
         func int64(_ at: Int) -> Int64 {
             var value: UInt64 = 0
@@ -120,7 +126,8 @@ public struct PMTilesHeader: Equatable, Sendable {
             maxLatitude: Double(int32(114)) / 1e7,
             centerZoom: Int(bytes[118]),
             centerLongitude: Double(int32(119)) / 1e7,
-            centerLatitude: Double(int32(123)) / 1e7
+            centerLatitude: Double(int32(123)) / 1e7,
+            specVersion: 3
         )
     }
 }

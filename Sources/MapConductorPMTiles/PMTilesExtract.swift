@@ -108,7 +108,7 @@ public enum PMTilesExtract {
                 func launch(_ tile: Tile) {
                     group.addTask {
                         try Task.checkCancellation()
-                        if let bytes = try archive.getRawTile(tileId: PMTilesArchive.zxyToTileId(z: tile.z, x: tile.x, y: tile.y)) {
+                        if let bytes = try archive.getRawTile(z: tile.z, x: tile.x, y: tile.y) {
                             try writer.addTile(z: tile.z, x: tile.x, y: tile.y, bytes: bytes)
                         }
                         onProgress(Progress(done: counter.increment(), total: total))
