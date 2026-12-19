@@ -144,7 +144,7 @@ public struct PMTilesHeader : Swift::Equatable, Swift::Sendable {
   public static func parse(_ data: Foundation::Data) throws -> MapConductorPMTiles::PMTilesHeader
   public static func == (a: MapConductorPMTiles::PMTilesHeader, b: MapConductorPMTiles::PMTilesHeader) -> Swift::Bool
 }
-@_Concurrency::MainActor @preconcurrency public struct PMTilesRasterLayer : MapConductorCore::ViewBasedMapOverlay, Swift::Identifiable {
+@_Concurrency::MainActor @preconcurrency public struct PMTilesRasterLayer : MapConductorSwiftUI::ViewBasedMapOverlay, Swift::Identifiable {
   @_Concurrency::MainActor @preconcurrency public let id: Swift::String
   @_Concurrency::MainActor @preconcurrency public init(_ state: MapConductorPMTiles::PMTilesRasterLayerState)
   @_Concurrency::MainActor @preconcurrency public init(state: MapConductorPMTiles::PMTilesRasterLayerState)
@@ -152,7 +152,7 @@ public struct PMTilesHeader : Swift::Equatable, Swift::Sendable {
   @_Concurrency::MainActor @preconcurrency public var body: some SwiftUICore::View {
     get
   }
-  @_Concurrency::MainActor @preconcurrency public func append(to content: inout MapConductorCore::MapViewContent)
+  @_Concurrency::MainActor @preconcurrency public func append(to content: inout MapConductorSwiftUI::MapViewContent)
   public typealias Body = @_opaqueReturnTypeOf("$s19MapConductorPMTiles0C11RasterLayerV4bodyQrvp", 0) __
   public typealias ID = Swift::String
 }
@@ -189,10 +189,10 @@ final public class PMTilesRasterLayerState : Combine::ObservableObject {
   final public func close()
   public typealias ObjectWillChangePublisher = Combine::ObservableObjectPublisher
 }
-final public class PMTilesTileProvider : MapConductorCore::TileProvider {
+final public class PMTilesTileProvider : MapConductorFoundation::TileProvider {
   public init(archive: MapConductorPMTiles::PMTilesArchive) throws
-  final public func renderTile(request: MapConductorCore::TileRequest) -> Foundation::Data?
-  final public func renderTile(request: MapConductorCore::TileRequest, isCancelled _: () -> Swift::Bool) throws -> Foundation::Data?
+  final public func renderTile(request: MapConductorFoundation::TileRequest) -> Foundation::Data?
+  final public func renderTile(request: MapConductorFoundation::TileRequest, isCancelled _: () -> Swift::Bool) throws -> Foundation::Data?
   @objc deinit
 }
 final public class PMTilesWriter : @unchecked Swift::Sendable {
